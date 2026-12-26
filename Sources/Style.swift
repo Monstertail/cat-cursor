@@ -59,6 +59,20 @@ struct Style: Codable, Identifiable, Equatable {
     var hero: Power? = nil          // optional, so styles saved before heroes existed still open
     var power: Power { get { hero ?? .none } set { hero = newValue == .none ? nil : newValue } }
 
+    // An independent accessory so the cat can keep its existing coat and collar.
+    var faceplate: Bool? = nil
+    var masked: Bool {
+        get { animal == .cat && faceplate == true }
+        set { faceplate = newValue ? true : nil }
+    }
+
+    // Optional for compatibility with earlier copies of styles.json.
+    var cowl: Bool? = nil
+    var hooded: Bool {
+        get { animal == .cat && cowl == true }
+        set { cowl = newValue ? true : nil }
+    }
+
     static let builtins: [Style] = [
         Style(id: "midnight"),
         Style(id: "marmalade", name: "Marmalade", pattern: .tabby, fur: "F08C2E", fur2: "B9531A", eye: "FFFFFF", pupil: "1A1210", pupilSize: 0.84, inner: "F6B07A", nose: false),
@@ -79,6 +93,8 @@ struct Style: Codable, Identifiable, Equatable {
         Style(id: "bouldor", name: "Bouldor", animal: .bear, pattern: .suit, fur: "A8704A", fur2: "1F8A63", eye: "FFFFFF", pupil: "160C07", pupilSize: 0.75, eyeSize: 0.9, inner: "D9B48C", nose: true, accent: "E0A03A", accessory: .cape, accessoryColor: "E8702A", chub: 1.24, word: "BOOM!", hero: .quake),
         Style(id: "duskclaw", name: "Duskclaw", animal: .cat, pattern: .hood, fur: "8D8797", fur2: "1E1B2B", eye: "7CF0B4", pupil: "10131A", pupilSize: 0.5, inner: "4A3F6B", accent: "7A4FE0", accessory: .cape, accessoryColor: "5038B0", word: "POOF!", hero: .shadow),
         Style(id: "novahound", name: "Novahound", animal: .dog, pattern: .suit, fur: "FFF4E2", fur2: "0F8B8D", eye: "FFFFFF", pupil: "1B110B", pupilSize: 0.78, outline: "CDB79C", inner: "A86A3D", nose: true, accent: "FFC933", accessory: .cape, accessoryColor: "F0569A", word: "TA-DA!", hero: .stars),
+        Style(id: "ironmidnight", name: "Iron Midnight", faceplate: true),
+        Style(id: "emeraldmidnight", name: "Emerald Midnight", accessory: .cape, accessoryColor: "13874B", faceplate: true, cowl: true),
     ]
     /// What people read. A style is saved with its English words, and words somebody typed are never translated.
     var title: String { let b = Style.builtins.first { $0.id == id }; return b?.name == name ? L("style.\(id)") : name }

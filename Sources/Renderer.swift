@@ -25,14 +25,191 @@ static float smin(float a, float b, float k) { if (k < .01) return min(a, b); fl
 static float cover(float d, float aa) { return clamp(.5 - d / aa, 0.0, 1.0); }
 static float hash(float2 p) { return fract(sin(dot(p, float2(41.3, 289.1))) * 43758.5); }
 
+// The eye apertures, metal plates and retaining strap share the head's coordinates.
+static float maskEye(float2 q) {
+    float x = q.x, y = q.y;
+    float top = y - .207 - .32 * (x - .43);
+    float bottom = -.157 + .09 * (x - .43) - y;
+    return max(max(top, bottom), max(max(.133 - x - .11 * y, x + .16 * y - .744),
+                                      max(.079 - x - y, x - y - .754) * .71));
+}
+static float3 faceplate(float3 fur, float3 localPos, float3 normal, float aa, float mouth, bool underHood) {
+    float x = abs(localPos.x), y = localPos.y, z = localPos.z;
+    float side = localPos.x, light = saturate(.50 - .58 * normal.x + .21 * normal.y);
+    float3 ink = float3(.034, .051, .077), rim = float3(.24,.30,.34);
+    float3 pearl = float3(.94,.99,1), sheen = float3(.62,.71,.76);
+    float3 dark = float3(.12,.16,.205);
+    float3 strap = mix(float3(.018,.18,.124),float3(.035,.42,.245), saturate(.5 + y * 3.0));
+    float band = abs(y - .036) - .114;
+    if (!underHood) {
+        fur = mix(fur, ink, cover(band - .035, aa));
+        fur = mix(fur, strap, cover(band, aa));
+    }
+    if (z <= .12) return fur;
+
+    // Clipped temples and a tapered, articulated jaw.
+    float jaw = .070 * saturate(mouth), j = y + jaw;
+    float edge = max(max(x - .845, y - .776 + .042 * x), max(-j - .752, .36 - z));
+    edge = max(edge, max((x + y - 1.15) * .707, (x - j - 1.108) * .707));
+    edge = max(edge, max((x - .26 * j - .852) * .968, (x + .34 * y - .93) * .95));
+    float3 result = mix(fur, ink, cover(edge - .069, aa));
+    result = mix(result, mix(float3(.01,.30,.176),float3(.067,.61,.345),light), cover(edge - .050,aa*.73));
+    result = mix(result, ink, cover(edge - .004, aa*.73));
+    if (edge > .01) return result;
+
+    float se = max(.004, aa * .76);
+    float3 steel = mix(float3(.34,.418,.484),float3(.77,.841,.87),light);
+    float ref = normal.x + normal.y * .33;
+    steel += (.17 * cover(abs(ref + .25) - .125, .07) - .113 * cover(abs(ref - .32) - .16, .16));
+    float3 face = steel;
+    float brow = y - (.21 + .32 * (x - .43));
+    float topFold = y - (.467 + x * .24);
+    face *= 1.0 - .15 * cover(-topFold,se);
+    face = mix(face, pearl, .6 * cover(abs(topFold) - .012, se));
+    // Stepped cheek plates.
+    float cheek = y + .24 - .22 * (x - .4);
+    face = mix(face, steel * .71, cover(cheek, se));
+    face = mix(face, pearl, .84 * cover(abs(cheek - .005) - .027, se));
+    float fold = x - .278 + .52 * (y + .19);
+    float panel = max(fold, y + .180);
+    face = mix(face, ink, cover(panel - .035, se));
+    face = mix(face, steel * 1.06, cover(panel, se));
+    // Raised, angular brow and deep sockets.
+    float socket = maskEye(float2(x,y));
+    face = mix(face, mix(dark,pearl,saturate(.48 - brow * 5)),cover(socket - .079, se));
+    face = mix(face, ink, cover(socket - .028, se));
+    face = mix(face, float3(.008,.010,.014), cover(socket, se));
+    float peak = max(abs(brow - .078) - .043, x - .742);
+    face = mix(face, pearl, .91 * cover(peak, se));
+    // Angular bridge terminating at the grille.
+    float bridge = max(max(x - .115 + .19 * y, y - .356 + x * .62), -.325 + .35 * x - y);
+    float3 ridge = mix(pearl, mix(rim,sheen,light*.42),smoothstep(-se,se,side));
+    face = mix(face, dark, cover(bridge - .023,se));
+    face = mix(face, ridge, cover(bridge,se));
+    face = mix(face, pearl, .9 * cover(max(abs(side) - .018,bridge),se));
+    // A recessed trapezoidal vent with five slots and a bevel.
+    float gy = (y + .492 + .43 * jaw) / (1.0 + jaw * 3.1);
+    float grille = max(abs(gy) - .124, x + gy * .21 - .366);
+    face = mix(face, pearl, cover(grille - .058,se));
+    face = mix(face, dark, cover(grille - .029,se));
+    face = mix(face, float3(.035,.046,.056),cover(grille,se));
+    float slot = abs(x - .147 * floor(x/.147 + .5)) - .042;
+    face = mix(face, mix(sheen,pearl,light),cover(max(grille + .003,-slot),se*.84));
+    // Domed temple and forehead rivets.
+    float2 rivet = float2(x - .487, y - .445);
+    float2 pin = float2(x - .574, y + .314);
+    if (dot(pin,pin) < dot(rivet,rivet)) rivet = pin;
+    float stud = length(rivet);
+    face = mix(face, ink,cover(stud - .067,se));
+    face = mix(face, mix(rim,pearl,saturate(.5 + 11*(rivet.y-rivet.x))),cover(stud - .042,se));
+    // Narrow machined edge, lit from above left.
+    float3 bevel = mix(dark,pearl,saturate(.4 + normal.y * .67 - normal.x * .65));
+    result = mix(result, bevel,cover(edge + .028,se));
+    return mix(result,face,cover(edge + .066,se));
+}
+
+// Signed distance to the rolled edge of the hood in head space.
+static float hoodOpening(float3 q) {
+    float x = abs(q.x), y = q.y;
+    float temple = x - .782 + .30 * max(y, 0.0);
+    float arch = y + .36 * x - .794;
+    float jaw = -y + .41 * x - .792;
+    float side = -smin(-temple, -arch, .16);
+    return max(-smin(-side, -jaw, .20), .426 - q.z);
+}
+static float3 hoodFabric(float3 dye, float3 q, float3 N, float d, float aa, bool loose, float t) {
+    float key = saturate(.52 + dot(N,float3(-.45,.63,.18)));
+    float3 dark = dye * float3(.18,.285,.335);
+    float3 light = min(dye * 1.28 + float3(.056,.057,.021),float3(1));
+    float3 fabric = mix(dark, dye, .16 + .84 * key);
+    if (loose) {
+        float pleat = smoothstep(-.65,.9,N.y - .42*N.x);
+        return mix(dark, dye, .19 + .54 * pleat + .14 * (1.0-t));
+    }
+    float dart = abs(q.x) + .35 * q.y;
+    float rear = smoothstep(.0,.76,-q.z);
+    fabric *= 1.0 - rear * .27 * cover(abs(dart - .54) - .062,.13);
+    fabric = mix(fabric,dark,.28 * cover(abs(q.x)-.017,aa) * rear);
+    float flap = abs(q.x) - .840 - .22 * q.y;
+    fabric *= 1.0 - .45 * cover(abs(flap) - .043,.065) * smoothstep(.14,.65,-q.y);
+    // Deep lining, rolled hem and narrow highlights on the arch.
+    fabric = mix(fabric,dark, .66 * cover(d - .164,aa));
+    fabric = mix(fabric,mix(dye * .80,light,key), cover(d-.123, aa));
+    fabric = mix(fabric,mix(dark, dye * .13, .52),cover(d-.048,aa));
+    return fabric;
+}
+static float3 capeFabric(float3 dye, float3 N, float u, float t, float up) {
+    float side = abs(u);
+    float light = saturate(dot(N, float3(-.41,.76,.35)) * .55 + .51);
+    float pleat = side == .5 ? .85 : (side >= 1.49 ? .76 : 1.0);
+    float3 dark = dye * float3(.20,.30,.35);
+    float3 fold = mix(dark, dye, (.39 + .75 * light) * pleat);
+    fold *= .84 + .18 * smoothstep(-.3,.8,up);
+    fold += float3(.043,.061,.026) * smoothstep(.6,1.0,light);
+    fold *= 1.0 - .31 * smoothstep(.93,.976,t);
+    return fold;
+}
+static float3 clasp(float3 n, float aa) {
+    float r = length(n.xy);
+    float key = saturate(.58 + n.y * .61 - n.x * .48);
+    float3 bronze = float3(.42,.21,.025), sun = float3(1,.805,.25);
+    float3 gold = mix(bronze, sun, key);
+    gold = mix(gold, float3(1,.96,.68),cover(length(n.xy-float2(-.29,.33))-.23,aa));
+    gold = mix(gold,bronze,cover(abs(r-.67)-.073,aa));
+    return mix(gold, float3(.085,.078,.031), cover(.895-r,aa));
+}
+
+static float3 silk(float3 dye, float u, float v) {
+    // Softly faceted folds gather toward the neck. The hem follows UV space so
+    // the piping stays attached as the trailing corners rise and fall.
+    float angle = u * 13.7 + .43 * v + .56 * sin(4.8 * v + u * 1.75);
+    float wave = cos(angle);
+    float3 dark = dye * float3(.16,.32,.37);
+    float3 lit = dye * 1.24 + float3(.05,.056,.018);
+    float k = .52 + .21 * wave + .17 * sin(angle) + .08 * cos(6.1 * u) - .14 * v;
+    float3 fabric = mix(dark, lit, k);
+    fabric *= 1.0 - .17 * smoothstep(.71,1.0,-wave);
+    float edge = min((1.0-u)*.80,1.0-v);
+    fabric = mix(fabric, dark, cover(edge - .078,.028));
+    fabric = mix(fabric, mix(dye,lit,k),cover(abs(edge-.045)-.018,.017));
+    return fabric;
+}
+
 static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     float s = u.view.x, aa = 1.3 / s;
     float2 p = float2(at.x, u.view.y - at.y) / s;
     int n = int(u.view.z);
     float D = 1e3, best = -1e4, nearest = 1e3, S = 1e3, dh = 1e3, headZ = -1e4, dl = 1e3, legZ = -1e4;
     float dEar = 1e3, dEar2 = 1e3, contact = 1e3; int win = 0, near = 0; float wt = 0, nt = 0; float3 nrm = float3(0, 0, 1);
+    float fabricEdge = 1e6, fabricU = 0;
     for (int i = 0; i < n; i++) {
         constant Prim &q = pr[i];
+        if (q.info.x == 16) {
+            float2 a = q.a.xy, b = q.b.xy, c = q.sh.xy;
+            float2 extent = max(min(a,min(b,c))-p, p-max(a,max(b,c)));
+            if (max(extent.x,extent.y) > u.p1.y + 4.0) continue;
+            float det = cross2(b-a,c-a);
+            if (abs(det) < .0001) continue;
+            float2 bc = float2(cross2(p-a,c-a),cross2(b-a,p-a)) / det;
+            float3 weights = float3(1.0-bc.x-bc.y, bc);
+            if (min(weights.x,min(weights.y,weights.z)) >= -.00001) {
+                float depth = dot(weights, float3(q.a.z,q.b.z,q.sh.z));
+                D = min(D, -aa);
+                if (depth > best) {
+                    best = depth; win = i;
+                    wt = dot(weights,q.up.xyz);
+                    fabricU = dot(weights,float3(q.a.w,q.b.w,q.sh.w));
+                }
+            } else {
+                float2 ab=b-a, ac=c-a, cb=b-c;
+                float2 d0 = p-a-ab*saturate(dot(p-a,ab)/max(.0001,dot(ab,ab)));
+                float2 d1 = p-a-ac*saturate(dot(p-a,ac)/max(.0001,dot(ac,ac)));
+                float2 d2 = p-c-cb*saturate(dot(p-c,cb)/max(.0001,dot(cb,cb)));
+                float dd = min(dot(d0,d0),min(dot(d1,d1),dot(d2,d2)));
+                fabricEdge = min(fabricEdge, dd);
+            }
+            continue;
+        }
         float d = cone(p, q.a.xy, q.b.xy, q.a.w, q.b.w);
         D = smin(D, d, q.up.w);
         float2 ba = q.b.xy - q.a.xy; float t = clamp(dot(p - q.a.xy, ba) / max(dot(ba, ba), 1e-3), 0.0, 1.0);
@@ -132,9 +309,37 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     if (!isHead && part != 8 && part < 10 && headZ > best && dh > 0) col = mix(col, u.line.rgb, cover(abs(dh - .5) - .3, aa) * .85 * smoothstep(.12, .4, vF.z) * smoothstep(-.35, .75, dot(normalize(p - u.headC.xy), normalize(float2(-vF.x, -.45)))));
     if (part < 8 && !isHead && legZ + 2 > best && dl < 2) col = mix(col, u.line.rgb, cover(abs(dl - .4) - .25, aa) * .55);
 
+    // The mask follows the head axes, including during turns and rolls.
+    bool hooded = (int(u.p3.w) & 4) != 0;
+    bool hasMask = (int(u.p3.w) & 2) != 0;
+    float lip = -1;
+    float3 cloth = col;
+    if (hooded) {
+        if (part == 13 || isHead) {
+            float3 N = isHead ? hv : nrm;
+            float3 localH = float3(l,uu,f);
+            if (!isHead) localH = float3(dot(nrm,vL),dot(nrm,vU),dot(nrm,vF));
+            lip = hoodOpening(localH);
+            cloth = hoodFabric(u.acc.rgb, localH, N, lip, aa/u.headC.w, part == 13, T);
+            if (!isHead || hh <= 0 || f <= 0) col = cloth;
+            if (isHead && hh > 0 && f > 0) {
+                // Retain the dimensions of the face under the larger hood.
+                l *= 1.195; uu *= 1.195;
+                f = sqrt(max(0.0, 1.0 - l*l - uu*uu));
+            }
+        }
+        if (part == 14) col = capeFabric(u.acc.rgb, nrm, w.info.w, T, dorsal);
+        if (part == 15) col = clasp(nrm, aa/w.a.w);
+        if (part == 16) col = silk(u.acc.rgb, fabricU, wt);
+    }
+    bool masked = hasMask && isHead && hh > 0 && (!hooded || f > 0);
+    if (masked) col = faceplate(col, float3(l, uu, f), hv, aa / u.headC.w, u.p2.x, hooded);
+    if (hooded && isHead) col = mix(col, cloth, cover(-lip, aa/u.headC.w));
+
     // Face
     if (isHead && hh > 0 && f > 0) {
-        float es = .245 * u.p2.w, ex = .43;
+        float es = masked ? .198 * clamp(u.p2.w, .65, 1.16) : .245 * u.p2.w, ex = .43;
+        float3 socket = col;
         float2 e = float2(abs(l) - ex, uu - .03) / es; float fw = max(aa / u.headC.w / es * 1.1 / max(.3, abs(f)), .02);
         if (abs(l) < 1) {
             int mode = int(u.p1.z); float open = u.p1.w;
@@ -158,7 +363,11 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
             }
         }
         float fa = aa / u.headC.w * 1.2;
-        if (u.p2.x > .03) {                                                     // open mouth
+        if (masked) {
+            float opening = maskEye(float2(abs(l), uu));
+            col = mix(socket, col, cover(opening + .012, fa * .75));
+        }
+        if (!masked && u.p2.x > .03) {                                                     // open mouth
             float k = u.p2.x; float2 g = float2(l, uu + .42);
             float mth = max(length(g / float2(.20, .30 * k)) - 1, (g.y - .12 * k) / .2) * .2;
             col = mix(col, float3(.66, .13, .18), cover(mth, fa));
@@ -174,7 +383,7 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
             col = mix(col, sc, cover(length(g - c) - .036, fa) * mix(.15, 1.0, on * on) * step(r, .3));
         }
     }
-    if ((u.p2.z > 0 || u.p3.z == 1 || u.p3.z == 4) && isHead && vF.z > -.25) { // nose, sits on the muzzle tip
+    if (!hasMask && (u.p2.z > 0 || u.p3.z == 1 || u.p3.z == 4) && isHead && vF.z > -.25) { // nose, sits on the muzzle tip
         float reach = u.p3.z == 1 ? 1.34 : (u.p3.z == 4 ? 1.36 : (u.p3.z == 3 ? 1.12 : .97));
         float2 c = u.headC.xy + (vF.xy * reach - vU.xy * (reach > 1.05 ? .24 : .26)) * u.headC.w;
         float2 g = (p - c) / u.headC.w; float3 nc = reach > 1.05 ? float3(.1, .07, .07) : float3(.93, .50, .55);
@@ -182,7 +391,9 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
         col = mix(col, nc, cover((length(g / float2(w2, h2)) - 1) * h2, aa / u.headC.w));
     }
 
-    float inside = cover(D, aa), ow = u.p1.y, rim = cover(D - ow, aa);
+    float inside = cover(D, aa), ow = u.p1.y;
+    D = min(D,sqrt(fabricEdge));
+    float rim = cover(D - ow, aa);
     float shadow = u.p3.x * (.85 * smoothstep(9.0, -12.0, S) + .75 * smoothstep(8.0, -5.0, contact));
     float halo = .10 * smoothstep(ow + 3.5, ow, D);                             // keeps the white edge readable on white pages
     float4 c = float4(0, 0, 0, max(shadow, halo));
@@ -226,7 +437,11 @@ final class Renderer {
         if offset != V2() {
             for i in prims.indices {
                 prims[i].a.x -= offset.x; prims[i].a.y -= offset.y; prims[i].b.x -= offset.x; prims[i].b.y -= offset.y
-                prims[i].sh -= SIMD4(offset.x, offset.y, offset.x, offset.y)
+                if prims[i].info.x == Part.fabric.rawValue {
+                    prims[i].sh -= SIMD4(offset.x, offset.y, 0, 0)
+                } else {
+                    prims[i].sh -= SIMD4(offset.x, offset.y, offset.x, offset.y)
+                }
             }
             u.headC.x -= offset.x; u.headC.y -= offset.y
         }

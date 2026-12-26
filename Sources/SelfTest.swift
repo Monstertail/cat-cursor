@@ -120,6 +120,38 @@ enum SelfTest {
             }
             Lang.use("en")
         }
+        if let base = Style.builtins.first(where: { $0.id == "ironmidnight" }) {
+            var held = base
+            check("mask preset can be saved and restored", (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(held)))?.masked == true)
+            held.masked = false
+            held.id = "midnight"; held.name = "Midnight"
+            check("removing the faceplate restores Midnight", held == Style.builtins[0])
+            held.masked = true
+            held.animal = .dog
+            check("the faceplate only applies to cats", !held.masked)
+        }
+        if var emerald = Style.builtins.first(where: { $0.id == "emeraldmidnight" }) {
+            check("hood and cape start with the mask", emerald.masked && emerald.hooded && emerald.accessory == .cape)
+            check("hood and cape survive serialization", (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(emerald))) == emerald)
+            for act in Act.allCases {
+                let a = Animator()
+                a.play(act)
+                var finite = true
+                for frame in 0..<12 {
+                    a.seek(Float(frame) * (act.duration ?? 2) / 12)
+                    let rig = buildRig(a.pose, style: emerald, heading: Float(frame) * .pi / 6, eyes: a.eyes, spinner: -1, time: a.time, wind: a.wind)
+                    for p in rig.prims {
+                        finite = finite && simd_length(p.a).isFinite && simd_length(p.b).isFinite && (p.info.x == Part.fabric.rawValue || (p.a.w > 0 && p.b.w > 0))
+                    }
+                }
+                check("finite clothed pose " + act.rawValue, finite)
+            }
+            emerald.hooded = false
+            check("hood can be removed independently", emerald.masked && !emerald.hooded && emerald.accessory == .cape)
+            emerald.hooded = true
+            emerald.accessory = .none
+            check("cape can be removed independently", emerald.masked && emerald.hooded)
+        }
         // Heroes
         check("six heroes", Style.builtins.filter { $0.power != .none }.count == 6)
         let old = #"{"pattern":1,"name":"Old","accent":"E5B437","accessory":"collar","fluff":1,"outline":"FAFAF7","ears":1,"word":"MEOW!","head":1,"emoji":"🐸","pupil":"15181C","eye":"F2D24B","accessoryColor":"D8392F","animal":"cat","eyeSize":1,"outlineWidth":1,"fur2":"59626F","pupilSize":0.8,"inner":"C8A3A6","nose":true,"chub":1,"tail":1,"id":"OLD","fur":"8E97A3"}"#

@@ -20,9 +20,9 @@ struct Uniforms {
     var line = SIMD4<Float>(), inner = SIMD4<Float>(), acc = SIMD4<Float>()
     var p1 = SIMD4<Float>()         // pattern, outline width, eye mode, eye open
     var p2 = SIMD4<Float>()         // mouth, spinner (-1 = none), nose, eye size
-    var p3 = SIMD4<Float>()         // shadow alpha, pupil size, animal, unused
+    var p3 = SIMD4<Float>()         // shadow alpha, pupil size, animal, accessory flags
 }
-enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle }
+enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle, hood, mantle, brooch, fabric }
 
 struct RigFrame {
     var prims: [Prim] = []
@@ -77,8 +77,18 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     func H(_ f: Float, _ l: Float, _ u: Float) -> V3 { pose.head + (F * f + L * l + U * u) * hs }
     let neckEnd = simd_mix(pose.chest, pose.head, V3(repeating: 0.6))
     add(pose.chest, cr * 0.92, neckEnd, 13 * hs, .neck, k: 9, up: dorsal)
-    let R = 19 * hs
-    add(H(-1.5, 0, 2), 18 * hs, H(3, 0, -3), 16 * hs, .head, k: 8, up: U)
+    let R = (s.hooded ? 23.4 : 19) * hs
+    if s.hooded {
+        // A round, head-local lining, loose sides and a folded crown between the ears.
+        let center = H(1.2, 0, 0)
+        add(center, R, center, R, .head, k: 7, up: U)
+        for side in [Float(-1), 1] {
+            add(H(-3, 15 * side, 5), 8.6 * hs, H(1, 19 * side, -13), 6 * hs, .hood, k: 6, up: U, side: side)
+            add(H(1, 19 * side, -13), 6 * hs, H(-4, 12 * side, -18), 6.4 * hs, .hood, k: 5, up: U, side: side)
+        }
+    } else {
+        add(H(-1.5, 0, 2), 18 * hs, H(3, 0, -3), 16 * hs, .head, k: 8, up: U)
+    }
     if s.animal == .fox || s.animal == .dog { add(H(8, 0, -6), 10 * hs, H(s.animal == .fox ? 23 : 19, 0, -7), (s.animal == .fox ? 3.2 : 7) * hs, .muzzle, k: 5, up: U) }
     if s.animal == .bear { add(H(8, 0, -6), 9 * hs, H(15, 0, -6), 7 * hs, .muzzle, k: 3, up: U) }
 
@@ -161,6 +171,64 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
             for y in [Float(1), -1] { add(c + V3(0, y * 1, 0), 1.6, c + V3(0, y * 8.5, 0) + f * 0.5, 5, .acc, k: 0) }
             add(c + fw * 2, 2.6, c + fw * 2, 2.5, .white, k: 0)
         }
+    case .cape where s.hooded:
+        // Drape five strips over each shoulder. They open out gradually as the
+        // cat accelerates. The short, notched center leaves room for the tail.
+        let wind = clamp01(wind)
+        let seated = 1 - smooth((pose.hip.z - 15) / 18)
+        let n = simd_mix(pose.chest, pose.head, V3(repeating: 0.24))
+        let mid = simd_mix(pose.chest, pose.hip, V3(repeating: 0.48))
+        let fastening = pose.chest + V3(cr + 2.8, 0, -7 + 5 * seated)
+        let front = V3(1, 0, 0)
+        func point(_ x: Float, _ y: Float, _ z: Float) -> V3 {
+            proj(world(V3(x, y, rolling ? z : max(4.8, z))))
+        }
+        // Reuse the primitive buffer for the projected triangles. Each vertex
+        // carries a position plus the distance across and along the fabric.
+        typealias Sample = (V3, Float, Float)
+        func triangle(_ a: Sample, _ b: Sample, _ c: Sample) {
+            out.prims.append(Prim(a: SIMD4(a.0, a.1), b: SIMD4(b.0, b.1), sh: SIMD4(c.0, c.1),
+                                  up: SIMD4(a.2,b.2,c.2,0), info: SIMD4(Part.fabric.rawValue,0,0,0)))
+        }
+        for dir in [Float(-1),1] {
+            let gather = pose.chest + V3(cr * 0.76, dir * 11.4 * s.chub, 0)
+            let shoulder = n + V3(-3, dir * 13.8 * s.chub, -2)
+            add(shoulder, 6.2, gather, 5.1, .mantle, k: 4, up: front, t0: 0, t1: 0.5, side: dir)
+            add(gather, 5.1, fastening, 3.9, .mantle, k: 3, up: front, t0: 0.5, t1: 1, side: dir)
+            var previous: [Sample] = []
+            for i in 0...5 {
+                let u = Float(i) * 0.2
+                let side = dir * u * s.chub
+                let y = dir * s.chub * sin(u * 1.40)
+                let arc = u * u
+                let cue = sin(time * 4.2 + side * 1.6) * 0.72 + sin(time * 15.4 + side * 2.5) * 4.4 * wind
+                let pleat = cos(u * .pi * 5) * 1.5
+                let shell = dorsal * (hr + 4.9 + 6.2 * wind)
+                let a = point(n.x - 7 + 17 * arc, n.y + y * 15.8, n.z + 9 - 15 * arc)
+                let b = point(mid.x + shell.x + (19 + 13 * seated) * arc, mid.y + y * (21.2 + pleat),
+                              mid.z + shell.z - (30 - 10 * wind - 13 * seated) * arc + cue * 0.36 + pleat)
+                let c = point(pose.hip.x + shell.x - 2 - 10 * wind + (23 + 12 * seated) * arc,
+                              pose.hip.y + y * (23.6 + pleat) + side * 3.0,
+                              pose.hip.z + shell.z - (40 - 23 * wind - 22 * seated) * arc + cue * 1.07 + pleat)
+                let drop = mix(16 + 15 * u, 4, wind) + 3.3 * cos(u * 6.28) * wind
+                let length = 11 + wind * 31 + 5 * u + cue * 0.5
+                let sweep = (31 + 6 * seated - 18 * wind) * arc
+                let endX = pose.hip.x + shell.x - length + sweep + 4 * seated
+                let endZ = pose.hip.z + shell.z - drop - (16 - 9 * wind) * arc - cue + pleat + 6 * wind
+
+                let d = point(endX, pose.hip.y + y * 23.8 + side * (8.3 + wind * 2.6), endZ)
+                let row: [Sample] = [(a,u,0), (b,u,0.34), (c,u,0.69), (d,u,1)]
+                if !previous.isEmpty {
+                    for j in 0..<3 {
+                        triangle(previous[j], row[j], previous[j+1])
+                        triangle(row[j], row[j+1], previous[j+1])
+                    }
+                }
+                previous = row
+            }
+        }
+        let pin = fastening + V3(3.8, 0, 0)
+        add(pin, 4.8, pin, 4.8, .brooch, k: 0, up: front)
     case .cape:
         // Three soft strands from the shoulders, close enough to read as one cloth.
         let back = simd_normalize(pose.hip - pose.chest), n = simd_mix(pose.chest, pose.head, V3(repeating: 0.3))
@@ -195,7 +263,7 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     out.u.line = SIMD4(lum < 0.25 ? l3 + (V3(repeating: 1) - l3) * 0.26 : l3 * 0.72, 1)
     out.u.p1 = SIMD4(Float(s.pattern.rawValue), 3.4 * s.outlineWidth, eyes.rawValue, pose.eyeOpen)
     out.u.p2 = SIMD4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize)
-    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), 0)
+    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), (s.masked ? 2 : 0) + (s.hooded ? 4 : 0))
     out.u.view.z = Float(out.prims.count); out.u.view.w = time
     out.head = V2(hc.x, hc.y)
     let e1 = flat(H(-4, 13, 38)), e2 = flat(H(-4, -13, 38))
