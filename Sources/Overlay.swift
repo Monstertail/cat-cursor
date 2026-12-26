@@ -173,7 +173,7 @@ final class Overlay: NSObject {
         } else if win.frame.size != sz { win.setFrame(CGRect(origin: o, size: sz), display: false) }
         else if o != win.frame.origin { win.setFrameOrigin(o) }
         cat.render(follower.anim, model.current)
-        power.step(dt, model.current, follower, k: q, alpha: win.alphaValue)
+        power.step(dt, model.current, follower, sample: m, k: q, alpha: win.alphaValue)
 
         let showDot = model.showDot && model.hidePointer && !typingHidden
         dotWin.alphaValue = showDot ? 1 : 0

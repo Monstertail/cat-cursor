@@ -222,7 +222,7 @@ struct StyleEditor: View {
         let base = shown ?? model.current
         return Tiles(label: t, look: model.look, tint: .black, items: all.map { x in var p = base; picture(&p, x); return .init(id: String(x.id), label: label(x), style: p, on: x == now, pick: { model.edit { put(&$0, x) } }) })
     }
-    private static let powers: [Power: String] = [.none: "circle.slash", .lightning: "bolt.fill", .fire: "flame.fill", .ice: "snowflake", .quake: "mountain.2.fill", .shadow: "cloud.fill", .stars: "sparkles"]
+    private static let powers: [Power: String] = [.flashbolt: "bolt.circle.fill", .veil: "circle.dotted", .none: "circle.slash", .lightning: "bolt.fill", .fire: "flame.fill", .ice: "snowflake", .quake: "mountain.2.fill", .shadow: "cloud.fill", .stars: "sparkles"]
 
     var body: some View {
         let s = model.current, pic = s.animal == .picture
@@ -245,6 +245,8 @@ struct StyleEditor: View {
                 }
             case 1:
                 slider(L("edit.eyeSize"), .eyeSize, \.eyeSize, 0.6...1.4); slider(L("edit.pupilSize"), .pupilSize, \.pupilSize, 0.3...0.95)
+                Toggle(isOn: bind(\.glowing)) { Text(L("edit.glowing")) }
+                    .toggleStyle(PlayToggle(look: model.look, style: s))
                 color(L("edit.eyes"), \.eye); color(L("edit.pupils"), \.pupil)
                 if s.animal == .cat || s.animal == .bunny || s.animal == .bear { Toggle(isOn: bind(\.nose)) { Text(L("edit.nose")).font(.system(size: 12.5, weight: .semibold)) }.toggleStyle(PlayToggle(look: model.look, style: s)) }
             case 2:

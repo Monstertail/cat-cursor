@@ -5,6 +5,12 @@ struct MouseSample {
     var p = CGPoint.zero
     var left = false, right = false, other = false        // currently held
     var leftClicks = 0, rightClicks = 0, otherClicks = 0  // new presses since last frame
+    var press: Act? {
+        if leftClicks > 0 { return .leftPaw }
+        if rightClicks > 0 { return .rightPaw }
+        if otherClicks > 0 { return .bothPaws }
+        return nil
+    }
     var scroll: CGFloat = 0
     var volume: Float? = nil                              // set when the volume just changed
     var busy = false, small = false, typed = false

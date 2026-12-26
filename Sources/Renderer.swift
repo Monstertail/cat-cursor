@@ -302,6 +302,47 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     else if (part == 11) col = float3(.985, .98, .96) * mix(.9, 1.0, clamp(nrm.y + .8, 0.0, 1.0));
     if (part == 11 && u.p2.z < 5 && u.p3.w == 1) col = float3(.95, .75, .25) * mix(.8, 1.05, clamp(nrm.y + .7, 0.0, 1.0));
 
+    bool veil = u.headL.w > .5;
+    float shimmer = u.headF.w;
+    if (veil) {
+        float3 frost = float3(.63,.921,1.0);
+        float3 ocean = float3(.055,.23,.62);
+        if (part == 9) {
+            // Silver-blue gradient at the end of the white plume.
+            float mark = T + .012*sin(dorsal*4 + T*3.4);
+            col = mix(col, float3(.51,.827,1), smoothstep(.52,.985,mark));
+        }
+        if (part == 4 || part == 6) {
+            col = mix(col, float3(.80,.927,1),smoothstep(.74,1.0,T));
+        }
+        if (part == 7) {
+            col = mix(float3(.81,.928,1),float3(.98,.995,1),smoothstep(-.64,.92,nrm.y));
+        }
+        if (part == 10) {
+            float h = saturate(.65 + .38*nrm.y - .31*nrm.x);
+            col = mix(u.acc.rgb*.54, u.acc.rgb*1.30,h);
+            col = mix(col, frost,cover(abs(nrm.y+.52)-.093,.22)*.69);
+        }
+        if (part == 15) {
+            // Diamond-cut crystal in a silver setting.
+            float radius=length(nrm.xy), e=aa/w.a.w;
+            float2 q = nrm.xy;
+            float diamond = abs(q.x) + abs(q.y)*.81;
+            float3 gem = mix(float3(.06,.38,.84),float3(.24,.84,1),saturate(.5-.50*q.x+.42*q.y));
+            gem = mix(gem, float3(.91,1,1),cover(diamond-.47,e));
+            gem = mix(gem, float3(.95,.995,1),cover(abs(radius-.77)-.108,e));
+            col = mix(gem,ocean,cover(.90-radius,e));
+        }
+        if (part == 2 && hh > 0 && f > 0) {
+            float2 q = float2(abs(l),uu);
+            float blush = 1.0 - smoothstep(.065,.209,length((q-float2(.56,-.28))*float2(.79,1.3)));
+            col = mix(col,float3(1,.694,.786),blush*.6);
+            float crystal = q.x + .72*abs(q.y-.493);
+            col = mix(col,float3(.35,.76,1),cover(crystal-.109,aa/u.headC.w));
+            col = mix(col,float3(.90,1,1),cover(crystal-.055,aa/u.headC.w));
+        }
+    }
+
     // Gently darker towards the ground, which gives light coats some volume
     col *= mix(float3(.945, .925, .90), float3(1), smoothstep(-3.0, -.6, (p.y - u.headC.y) / u.headC.w));
 
@@ -367,6 +408,35 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
             float opening = maskEye(float2(abs(l), uu));
             col = mix(socket, col, cover(opening + .012, fa * .75));
         }
+        if (u.headU.w > .5 && int(u.p1.z) == 0 && u.p1.w >= .25) {
+            // Two luminous irises cast a small, slow pulse onto the steel sockets.
+            float2 g = float2(e.x, e.y / mix(.32,1.0,u.p1.w));
+            float r = length(g);
+            float pulse = .94 + .06*sin(u.view.w*3.5);
+            float halo = exp(-.45*dot(g,g));
+            float3 base = u.eye.rgb;
+            float3 mint = mix(base,float3(1),.74);
+            float3 iris = mix(base, mint, 1 - smoothstep(.19,.94,r));
+            float slit = length(float2(g.x*1.51,g.y*.78));
+            iris = mix(iris,u.pupil.rgb,cover(slit-u.p3.y,fw*.84));
+            float dotGlow = cover(length(g-float2(-.29,.35))-.16,fw*.93);
+            iris = mix(iris,float3(1),dotGlow);
+            float aperture = masked ? maskEye(float2(abs(l), uu)) : -.2;
+            float3 lit = mix(socket, iris, cover(r-1.015,fw));
+            lit += base * (1.0-smoothstep(.77,1.10,r)) * .105;
+            lit += base * halo * .92 * smoothstep(.66,1.2,r);
+            col = mix(socket,lit,cover(aperture+.005,fa));
+            col += base * (.28*halo*pulse + .15*exp(-abs(aperture)*12)*halo) * smoothstep(.12,.63,slit);
+        }
+        if (veil && int(u.p1.z) == 0 && u.p1.w > .38) {
+            // A small reflected point and a pool of blue at the bottom of each iris.
+            float2 g = e / float2(1.0, mix(.4,1.0,u.p1.w));
+            float edge = length(g);
+            float spark = cover(length(g-float2(.24,-.26))-.087,fw*.86);
+            col = mix(col, float3(.50,.90,1),spark*.85);
+            col = mix(col, float3(.70,.966,1), saturate(-g.y)*cover(abs(edge-.83)-.114,fw)*.78);
+            col = mix(col, float3(.02,.16,.48),cover(abs(edge-.972)-.044,fw)*.64);
+        }
         if (!masked && u.p2.x > .03) {                                                     // open mouth
             float k = u.p2.x; float2 g = float2(l, uu + .42);
             float mth = max(length(g / float2(.20, .30 * k)) - 1, (g.y - .12 * k) / .2) * .2;
@@ -399,6 +469,17 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     float4 c = float4(0, 0, 0, max(shadow, halo));
     c = c * (1 - rim) + float4(u.outline.rgb, 1) * rim;
     c = c * (1 - inside) + float4(col, 1) * inside;
+    if (veil && shimmer > .001) {
+        // Phase the body out with motion but keep its contour and the mouse dot visible.
+        float a = smoothstep(.14,.95,shimmer);
+        float band = fract((p.x - u.headC.x)*.006 + (p.y-u.headC.y)*.012 - u.view.w*.79);
+        float wave = 1-smoothstep(.012,.084,abs(band-.50));
+        float rimLight = 1-smoothstep(.0,3.6,-D);
+        float visible = max(.245 + .34*wave, .77*rimLight);
+        float3 blue = mix(float3(.09,.46,.99),float3(.63,.98,1),max(wave,rimLight*.71));
+        c.rgb = mix(c.rgb,mix(c.rgb,blue*c.a,.50 + .35*rimLight),a);
+        c *= mix(1.0,visible,a);
+    }
     return c;
 }
 // Coat markings have hard edges, so pixels where the colour changes are drawn from four samples.

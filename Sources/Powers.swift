@@ -3,7 +3,8 @@ import Metal
 import QuartzCore
 
 enum Power: String, Codable, CaseIterable, Identifiable {
-    case none, lightning, fire, ice, quake, shadow, stars
+    case none, lightning, fire, ice, quake, shadow, stars, flashbolt, veil
+    var clickOnly: Bool { self == .flashbolt || self == .veil }
     var id: String { rawValue }
     var label: String { L("power.\(rawValue)") }
 }
@@ -14,7 +15,7 @@ struct Spark {
     var color: SIMD4<Float>
     var shape: SIMD4<Float>       // radius a, radius b, kind, turn
 }
-enum Glow: Float { case bolt = 0, flame, flake, star, ring, smoke, rock, core }
+enum Glow: Float { case bolt = 0, flame, flake, star, ring, smoke, rock, core, field, ripple }
 
 /// What a hero leaves behind: lightning, flames, snow, stones, smoke or stars. Works in points, y up.
 final class Powers {
@@ -46,6 +47,18 @@ final class Powers {
         for i in trail.indices { trail[i].p.x += drift.dx * d; trail[i].p.y += drift.dy * d }
         trail.removeAll { clock - $0.t > 0.34 }
         guard power != .none, !quiet else { return }
+        if power.clickOnly {
+            if let cue, [.leftPaw, .rightPaw, .bothPaws].contains(cue) {
+                // A press fires once. A held mouse, non-click cues and fast motion
+                // never start a second burst. Keep repeated clicks bounded.
+                let amount: CGFloat = cue == .bothPaws ? 1.12 : 1
+                if power == .flashbolt { discharge(paw, k * amount, main) }
+                else { shield(feet, paw, k, main) }
+                if arcs.count > 60 { arcs.removeFirst(arcs.count - 60) }
+                if bits.count > 70 { bits.removeFirst(bits.count - 70) }
+            }
+            return
+        }
 
         let last = trail.last?.p ?? feet, dx = feet.x - last.x, dy = feet.y - last.y, dist = hypot(dx, dy), speed = dist / max(d, 0.001) / k
         let fast = act == .run || (act == .drag || act == .walk) && speed > 170
@@ -91,6 +104,51 @@ final class Powers {
         }
     }
 
+    private func discharge(_ p: CGPoint, _ k: CGFloat, _ dye: SIMD4<Float>) {
+        let seed = r(0, 2 * .pi)
+        // Start a few points from the target to leave the click marker clear.
+        for ray in 0..<7 {
+            let angle = seed + CGFloat(ray) * 2 * .pi / 7 + r(-0.17, 0.17)
+            let reach = k * (ray % 2 == 0 ? r(59, 78) : r(37, 58))
+            let dx = cos(angle), dy = sin(angle)
+            let lifetime = Double(r(0.235,0.36))
+            let hue = ray % 2 == 0 ? dye : SIMD4(dye.x * 0.46, dye.y * 0.76, dye.z * 0.68, 1)
+            func loc(_ d: CGFloat, _ h: CGFloat) -> CGPoint {
+                CGPoint(x: p.x + d * dx - h * dy, y: p.y + (d * dy + h * dx) * 0.89)
+            }
+            let sign: CGFloat = Bool.random() ? 1 : -1
+            var nodes = [loc(5 * k,0)]
+            for (i, v) in [CGFloat(0.27),0.43,0.57,0.71,1].enumerated() {
+                let d = (v + r(-0.047,0.047)) * reach
+                let zig = (i % 2 == 0 ? sign : -sign) * r(0.041,0.135) * reach
+                nodes.append(loc(d, zig))
+            }
+            arcs.append(Arc(pts:nodes,life:lifetime,w:2.15*k,color:hue))
+            if ray % 2 == 0 {
+                let arm = loc(reach * 0.72, -sign * reach * r(0.28,0.51))
+                arcs.append(Arc(pts:[nodes[2],loc(reach * 0.48, -sign * reach * 0.23),
+                                     loc(reach * 0.59,-sign * reach * 0.20),arm], life:lifetime*0.86,w:1.15*k,color:dye))
+                bits.append(Bit(p:nodes.last!,v:CGVector(dx:dx*25*k,dy:dy*25*k),life:lifetime,r:5.6*k,grow:-9,turn:angle,spin:3,kind:.star,color:dye))
+            }
+        }
+        bits.append(Bit(p:p,v:.zero,life:0.29,r:6*k,grow:115,turn:0,spin:0,kind:.ripple,color:dye))
+    }
+
+    private func shield(_ feet: CGPoint, _ p: CGPoint, _ k: CGFloat, _ dye: SIMD4<Float>) {
+        let center = CGPoint(x:feet.x + max(-10*k,min(10*k,(p.x-feet.x)*0.35)),y:feet.y + 37*k)
+        // One rising bubble and a short ripple at the contact point.
+        bits.removeAll { $0.kind == .field }
+        bits.append(Bit(p:center,v:.zero,life:0.68,r:48*k,grow:39,turn:0,spin:0.84,kind:.field,color:dye))
+        bits.append(Bit(p:p,v:.zero,life:0.41,r:5*k,grow:84,turn:0,spin:0,kind:.ripple,color:dye))
+        for i in 0..<9 {
+            let g = CGFloat(i) * .pi * 2 / 9 + r(-0.13,0.13)
+            let dx = cos(g), dy = sin(g)
+            let a = CGPoint(x:center.x+dx*50*k, y:center.y+dy*50*k)
+            let c = i % 2 == 0 ? dye : Self.c("6989FF")
+            bits.append(Bit(p:a,v:CGVector(dx:dx*74*k,dy:dy*74*k),life:Double(r(0.36,0.73)),r:r(4,9)*k,grow:-7,turn:r(-0.31,0.31),spin:1.3,kind:.star,color:c))
+        }
+    }
+
     private func flame(_ p: CGPoint, _ k: CGFloat, _ a: SIMD4<Float>, _ b: SIMD4<Float>) { bits.append(Bit(p: p, v: CGVector(dx: r(-14, 14) * k, dy: r(28, 85) * k), life: Double(r(0.3, 0.62)), r: r(9, 17) * k, grow: -20, turn: 0, spin: 0, kind: .flame, color: r(0, 1) < 0.6 ? a : b)) }
     private func smoke(_ p: CGPoint, _ k: CGFloat, _ a: SIMD4<Float>, _ b: SIMD4<Float>) { var c = r(0, 1) < 0.7 ? b : a; c.w = 0.55; bits.append(Bit(p: p, v: CGVector(dx: r(-16, 16) * k, dy: r(2, 26) * k), life: Double(r(0.5, 0.95)), r: r(9, 16) * k, grow: 12, turn: r(0, 6), spin: r(-2, 2), kind: .smoke, color: c)) }
     private func rock(_ p: CGPoint, _ k: CGFloat, _ v: CGVector, _ floor: CGFloat, _ c: SIMD4<Float>) { bits.append(Bit(p: p, v: v, life: Double(r(0.55, 0.9)), r: r(4, 8) * k, grow: -1, turn: r(0, 6), spin: r(-9, 9), kind: .rock, color: Self.c("8B7B6B"), fall: 620, floor: floor)) }
@@ -113,7 +171,7 @@ final class Powers {
             around(Int(9 * big)) { g, _ in rock(p, k, CGVector(dx: cos(g) * r(50, 130) * k, dy: r(110, 230) * k * big), floor + r(-10, 4) * k, b) }
         case .shadow: around(Int(12 * big)) { g, _ in smoke(p, k, a, b); bits[bits.count - 1].v = CGVector(dx: cos(g) * r(40, 100) * k * big, dy: sin(g) * r(25, 60) * k * big) }
         case .stars: around(Int(12 * big)) { g, i in bits.append(Bit(p: p, v: CGVector(dx: cos(g) * r(60, 150) * k * big, dy: sin(g) * r(50, 110) * k * big), life: Double(r(0.45, 0.8)), r: r(8, 15) * k, grow: -9, turn: r(-0.5, 0.5), spin: r(-2, 2), kind: .star, color: i % 3 == 0 ? b : a)) }
-        case .none: break
+        case .none, .flashbolt, .veil: break
         }
     }
 
@@ -171,6 +229,29 @@ fragment float4 fs(V in [[stage_in]]) {
     }
     if (kind == 7) { float2 ba = b - a; float t = clamp(dot(p - a, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0), al = clamp(.5 - (length(p - a - ba * t) - mix(in.shape.x, in.shape.y, t) * .55) / aa, 0.0, 1.0) * A; return float4(al); }
     float2 q = (p - a) / max(r, .01); float e = aa / max(r, .01), cs = cos(in.shape.w), sn = sin(in.shape.w); float2 g = float2(q.x * cs + q.y * sn, -q.x * sn + q.y * cs);
+    if (kind == 8) {
+        // A translucent dome with a double rim, grazing reflections and a sweep.
+        float R = length(q);
+        float light = saturate(.48 + dot(q, float2(-.46,.53)));
+        float3 glass = mix(float3(.085,.27,.92),col,.17 + .81*light);
+        float edge = 1 - smoothstep(1.0 - e, 1.0 + e, R);
+        float shell = smoothstep(.48,.99,R);
+        float ring = saturate(.5 - (abs(R-.974)-.020)/e);
+        float inner = saturate(.5 - (abs(R-.903)-.009)/e);
+        float flash = smoothstep(.35,.96,dot(g, float2(-.77,.638)));
+        float sweep = smoothstep(.84,.99,dot(g,float2(.94,-.34)));
+        float glare = saturate(.5-(abs(R-.855)-.033)/e) * flash;
+        float halo = .29 * exp(-powr(abs(R-1.0)*12.0,2.0));
+        float a0 = (.064 + .19*shell + .28*shell*shell*shell) * edge;
+        float al = max(max(a0,halo), max(.92 * ring,max(.52*inner,glare))) * A;
+        float3 lit = mix(glass,float3(.88,1,1),saturate(.40*ring+.5*sweep+glare+.4*flash*shell));
+        return float4(lit*al,al);
+    }
+    if (kind == 9) {
+        float d = abs(length(q)-.88);
+        float al = A * (.66*saturate(.5-(d-.033)/e) + .24*exp(-d*d*135));
+        return float4(col*al,al);
+    }
     if (kind == 1) {                                            // flame: a drop with a hot middle
         float d = length(float2(q.x * (1 + max(0.0, q.y) * .55), q.y * (q.y > 0 ? .78 : 1.0)));
         float al = smoothstep(1.0, .72, d) * A; return float4(mix(col, float3(1, .96, .72), smoothstep(.62, .1, length(q + float2(0, .22)))) * al, al);
@@ -251,16 +332,37 @@ final class PowerLayer {
     let powers = Powers()
     private let win = overlayWindow(CGSize(width: 100, height: 100), level: 2000), view = SparkView(frame: .zero)
     private(set) var showing = false
+    private var clickBounds = CGRect.null
     init() { win.contentView = view }
     var windowNumber: Int { win.windowNumber }
-    func step(_ dt: Double, _ s: Style, _ f: Follower, k: CGFloat, alpha: CGFloat) {
+    func step(_ dt: Double, _ s: Style, _ f: Follower, sample: MouseSample, k: CGFloat, alpha: CGFloat) {
         let a = f.anim, h = CGFloat(a.heading), paw = CGPoint(x: f.pos.x + cos(h) * 33 * k, y: f.pos.y + sin(h) * 33 * 0.42 * k)
-        powers.step(dt, s.animal == .picture ? .none : s.power, style: s, feet: f.pos, k: k, act: a.act, cue: f.cue, paw: paw, quiet: alpha < 0.5)
-        if powers.empty { if showing { showing = false; win.orderOut(nil) }; return }
-        guard let scr = NSScreen.screens.first(where: { $0.frame.contains(f.pos) }) ?? (showing ? nil : NSScreen.main) else { return }
-        if win.frame != scr.frame { win.setFrame(scr.frame, display: false) }
-        win.alphaValue = alpha; view.show(powers.sparks(s, k: k), scr.frame)
+        let click = s.power.clickOnly
+        let press = click ? sample.press : f.cue
+        let at = click ? sample.p : paw
+        powers.step(dt, s.animal == .picture ? .none : s.power, style: s, feet: f.pos, k: k, act: a.act,
+                    cue: press, paw: at, quiet: alpha < 0.5 && !(click && press != nil))
+        if powers.empty { clickBounds = .null; if showing { showing = false; win.orderOut(nil) }; return }
+        let focus = s.power == .flashbolt ? at : f.pos
+        guard let scr = NSScreen.screens.first(where: { $0.frame.contains(focus) }) ?? (showing ? nil : NSScreen.main) else { return }
+        // Keep short bursts local, even with a large Retina display.
+        var viewport = scr.frame
+        if click {
+            if press != nil {
+                let radius = max(84, 112*k)
+                var box = CGRect(x: at.x-radius, y: at.y-radius, width: 2*radius, height: 2*radius)
+                if s.power == .veil {
+                    let target = CGRect(x: f.pos.x-radius, y: f.pos.y+37*k-radius, width: 2*radius, height: 2*radius)
+                    box = box.union(target)
+                }
+                clickBounds = clickBounds.union(box.integral)
+            }
+            let area = clickBounds.intersection(scr.frame)
+            if !area.isEmpty { viewport = area }
+        } else { clickBounds = .null }
+        if win.frame != viewport { win.setFrame(viewport, display: false) }
+        win.alphaValue = alpha; view.show(powers.sparks(s, k: k), viewport)
         if !showing { showing = true; win.orderFrontRegardless() }
     }
-    func hide() { powers.clear(); showing = false; win.orderOut(nil) }
+    func hide() { powers.clear(); clickBounds = .null; showing = false; win.orderOut(nil) }
 }

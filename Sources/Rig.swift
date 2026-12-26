@@ -157,6 +157,23 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     // Accessories
     switch s.accessory {
     case .none: break
+    case .collar where s.power == .veil && s.animal == .cat:
+        // A blue scarf tied beneath the chin, with two short wind-blown ends.
+        let drop = smooth((pose.hip.z - 15) / 17)
+        let knot = pose.chest + V3(cr + 3, 0, -3 - 3 * drop)
+        for side in [Float(-1), 1] {
+            let a = pose.chest + V3(-3, side * (cr - 1), 7)
+            let b = pose.chest + V3(cr * 0.78, side * cr * 0.75, 2)
+            add(a, 4.4, b, 4.6, .acc, k: 2)
+            add(b, 4.6, knot, 4.3, .acc, k: 2)
+            let breeze = sin(time * 6 + side) * (1 + 3 * wind)
+            let c = a + V3(-11, 4 * side, 1 + breeze + 7 * wind)
+            let tip = c + V3(-10 - 9 * wind, 2 * side, -11 - side * 3 + wind * 15 - breeze)
+            add(a, 4.4, c, 4.9, .acc, k: 2)
+            add(c, 4.9, tip, 1.2, .acc, k: 1)
+        }
+        let ice = knot + V3(4.3, 0, 0)
+        add(ice, 5.4, ice, 5.4, .brooch, k: 0)
     case .collar, .bow:
         let n = simd_mix(pose.chest, pose.head, V3(repeating: 0.42)), f = simd_normalize(pose.head - pose.chest)
         let fw = simd_normalize(V3(f.z, 0, -f.x) + V3(0.001, 0, 0)), r = 12.6 * max(s.chub, hs)
@@ -256,7 +273,10 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     let hc = proj(world(H(1.2, 0, 0)))
     let furC = NSColorCache.rgba(s.fur), lum = simd_dot(V3(furC.x, furC.y, furC.z), V3(0.3, 0.59, 0.11))
     out.u.headC = SIMD4(hc, R)
-    out.u.headF = SIMD4(viewDir(F), 0); out.u.headL = SIMD4(viewDir(L), 0); out.u.headU = SIMD4(viewDir(U), 0)
+    // The fourth components carry the phase, field and eye material.
+    out.u.headF = SIMD4(viewDir(F), s.power == .veil ? clamp01(wind) : 0)
+    out.u.headL = SIMD4(viewDir(L), s.power == .veil ? 1 : 0)
+    out.u.headU = SIMD4(viewDir(U), s.glowing ? 1 : 0)
     out.u.fur = furC; out.u.fur2 = NSColorCache.rgba(s.fur2); out.u.eye = NSColorCache.rgba(s.eye); out.u.pupil = NSColorCache.rgba(s.pupil)
     out.u.outline = NSColorCache.rgba(s.outline); out.u.inner = NSColorCache.rgba(s.inner); out.u.acc = NSColorCache.rgba(s.accessoryColor)
     let l3 = V3(furC.x, furC.y, furC.z)

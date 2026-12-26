@@ -152,8 +152,56 @@ enum SelfTest {
             emerald.accessory = .none
             check("cape can be removed independently", emerald.masked && emerald.hooded)
         }
+        if let storm = Style.builtins.first(where: { $0.id == "emeraldmidnight" }),
+           let snow = Style.builtins.first(where: { $0.id == "veilcat" }) {
+            check("storm cat has green emissive eyes", storm.glowing && storm.eye == "29FF68" && storm.power == .flashbolt)
+            check("white field cat", snow.animal == .cat && snow.fur == "FCFEFF" && snow.power == .veil)
+            let pad = CGPoint(x: 218, y: 117)
+            for style in [storm, snow] {
+                check("new style round trip " + style.id, (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(style))) == style)
+                let powers = Powers()
+                func stepEffect(_ event: MouseSample, act: Act = .idle, quiet: Bool = false) {
+                    powers.step(1/60,style.power,style:style,feet:CGPoint(x:195,y:124),k:0.72,act:act,cue:event.press,paw:event.p,quiet:quiet)
+                }
+                var neutral = MouseSample()
+                neutral.p = pad
+                for i in 0..<120 { stepEffect(neutral, act: i < 60 ? .run : .sit) }
+                check("run and idle don't fire " + style.id, powers.empty)
+                for key in 0..<3 {
+                    var sample = neutral
+                    if key == 0 { sample.leftClicks = 1 }
+                    else if key == 1 { sample.rightClicks = 1 }
+                    else { sample.otherClicks = 1 }
+                    stepEffect(sample)
+                    let fx = powers.sparks(style, k: 0.72)
+                    let ring = fx.first { $0.shape.z == Glow.ripple.rawValue }
+                    check("effect starts on correct pixel \(key) " + style.id, ring?.ab.x == Float(pad.x) && ring?.ab.y == Float(pad.y))
+                    if style.power == .flashbolt {
+                        let arcs = fx.filter { $0.shape.z == Glow.bolt.rawValue }
+                        check("green forks \(key)",arcs.count > 24 && arcs.allSatisfy { $0.color.y > $0.color.x && $0.color.y > $0.color.z })
+                    } else {
+                        check("field dome \(key)", fx.filter { $0.shape.z == Glow.field.rawValue }.count == 1)
+                    }
+                    var held = neutral
+                    held.left = key == 0; held.right = key == 1; held.other = key == 2
+                    for _ in 0..<60 { stepEffect(held,act:.drag) }
+                    check("hold doesn't refire \(key) " + style.id, powers.empty)
+                }
+                var repeated = neutral; repeated.leftClicks = 1
+                for _ in 0..<75 { stepEffect(repeated) }
+                check("rapid clicks bounded " + style.id, powers.sparks(style,k:0.72).count < 900)
+                powers.step(1/60,.none,style:style,feet:.zero,k:1,act:.idle,cue:nil,paw:pad)
+                check("switching clears " + style.id, powers.empty)
+                let pose = Pose()
+                let rest = buildRig(pose,style:style,heading:-1.57,eyes:.open,spinner:-1,time:0)
+                let run = buildRig(pose,style:style,heading:-1.57,eyes:.open,spinner:-1,time:0,wind:1)
+                check("only white cat phases out " + style.id, rest.u.headF.w == 0 && run.u.headF.w == (style.power == .veil ? 1 : 0))
+                check("eye material " + style.id, run.u.headU.w == (style.glowing ? 1 : 0))
+            }
+        } else { check("custom presets present",false) }
         // Heroes
-        check("six heroes", Style.builtins.filter { $0.power != .none }.count == 6)
+        check("six trail powers", Style.builtins.filter { $0.power != .none && !$0.power.clickOnly }.count == 6)
+        check("two click powers", Style.builtins.filter { $0.power.clickOnly }.count == 2)
         let old = #"{"pattern":1,"name":"Old","accent":"E5B437","accessory":"collar","fluff":1,"outline":"FAFAF7","ears":1,"word":"MEOW!","head":1,"emoji":"🐸","pupil":"15181C","eye":"F2D24B","accessoryColor":"D8392F","animal":"cat","eyeSize":1,"outlineWidth":1,"fur2":"59626F","pupilSize":0.8,"inner":"C8A3A6","nose":true,"chub":1,"tail":1,"id":"OLD","fur":"8E97A3"}"#
         check("styles saved before heroes still open", (try? JSONDecoder().decode(Style.self, from: Data(old.utf8)))?.power == Power.none)
         for s in Style.builtins {
@@ -161,7 +209,7 @@ enum SelfTest {
             func go(_ secs: Double, _ g: (Double, Int) -> MouseSample) { for i in 0..<Int(secs * 60) { f.step(1 / 60, g(Double(i) / 60, i)); let t = CACurrentMediaTime(); p.step(1 / 60, s.power, style: s, feet: f.pos, k: 0.72, act: f.anim.act, cue: f.cue, paw: f.pos); most = max(most, p.sparks(s, k: 0.72).count); slow = max(slow, CACurrentMediaTime() - t) } }
             go(3) { t, _ in at(500 + 700 * sin(t * 4), 500 + 300 * cos(t * 5)) }; let trail = most
             most = 0; go(3) { _, _ in at(500, 500) }; most = 0; go(0.4) { _, i in var m = at(500, 500); m.leftClicks = i == 2 ? 1 : 0; return m }
-            check("\(s.name): trail and tap", hero ? trail > 15 && most > 3 : trail == 0 && most == 0, "trail \(trail), tap \(most), slowest \(String(format: "%.2f", slow * 1000)) ms")
+            check("\(s.name): trail and tap", s.power.clickOnly ? trail == 0 && most > 3 : (hero ? trail > 15 && most > 3 : trail == 0 && most == 0), "trail \(trail), tap \(most), slowest \(String(format: "%.2f", slow * 1000)) ms")
             go(45) { _, _ in at(500, 500) }; check("\(s.name): nothing left while asleep", p.empty)
             _ = trail
         }

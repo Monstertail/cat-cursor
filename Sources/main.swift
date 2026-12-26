@@ -103,7 +103,7 @@ if args.contains("--logictest") {
 }
 if args.contains("--cursor-status") {
     let model = Model()
-    print("login=\(model.atLogin) enabled=\(model.enabled) style=\(model.current.id) mask=\(model.current.masked) hood=\(model.current.hooded) cape=\(model.current.accessory == .cape) cloth=\(model.current.accessoryColor) sounds=\(model.sounds)")
+    print("login=\(model.atLogin) enabled=\(model.enabled) style=\(model.current.id) mask=\(model.current.masked) hood=\(model.current.hooded) cape=\(model.current.accessory == .cape) cloth=\(model.current.accessoryColor) eyes=\(model.current.eye) glow=\(model.current.glowing) power=\(model.current.power) sounds=\(model.sounds)")
     exit(0)
 }
 let app = NSApplication.shared, delegate = App()

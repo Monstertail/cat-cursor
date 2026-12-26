@@ -73,6 +73,12 @@ struct Style: Codable, Identifiable, Equatable {
         set { cowl = newValue ? true : nil }
     }
 
+    var luminousEyes: Bool? = nil
+    var glowing: Bool {
+        get { luminousEyes == true }
+        set { luminousEyes = newValue ? true : nil }
+    }
+
     static let builtins: [Style] = [
         Style(id: "midnight"),
         Style(id: "marmalade", name: "Marmalade", pattern: .tabby, fur: "F08C2E", fur2: "B9531A", eye: "FFFFFF", pupil: "1A1210", pupilSize: 0.84, inner: "F6B07A", nose: false),
@@ -94,7 +100,8 @@ struct Style: Codable, Identifiable, Equatable {
         Style(id: "duskclaw", name: "Duskclaw", animal: .cat, pattern: .hood, fur: "8D8797", fur2: "1E1B2B", eye: "7CF0B4", pupil: "10131A", pupilSize: 0.5, inner: "4A3F6B", accent: "7A4FE0", accessory: .cape, accessoryColor: "5038B0", word: "POOF!", hero: .shadow),
         Style(id: "novahound", name: "Novahound", animal: .dog, pattern: .suit, fur: "FFF4E2", fur2: "0F8B8D", eye: "FFFFFF", pupil: "1B110B", pupilSize: 0.78, outline: "CDB79C", inner: "A86A3D", nose: true, accent: "FFC933", accessory: .cape, accessoryColor: "F0569A", word: "TA-DA!", hero: .stars),
         Style(id: "ironmidnight", name: "Iron Midnight", faceplate: true),
-        Style(id: "emeraldmidnight", name: "Emerald Midnight", accessory: .cape, accessoryColor: "13874B", faceplate: true, cowl: true),
+        Style(id: "emeraldmidnight", name: "Emerald Midnight", eye: "29FF68", pupil: "003421", pupilSize: 0.48, accent: "20FF67", accessory: .cape, accessoryColor: "13874B", hero: .flashbolt, faceplate: true, cowl: true, luminousEyes: true),
+        Style(id: "veilcat", name: "Snow Veil", fur: "FCFEFF", fur2: "3476DD", eye: "40BFFF", pupil: "0E2455", pupilSize: 0.70, eyeSize: 1.08, outline: "6195DB", outlineWidth: 0.76, inner: "FFBCCB", nose: true, accent: "48DAFF", accessory: .collar, accessoryColor: "1B61CD", chub: 1.03, head: 1.07, tail: 1.04, fluff: 1.85, hero: .veil),
     ]
     /// What people read. A style is saved with its English words, and words somebody typed are never translated.
     var title: String { let b = Style.builtins.first { $0.id == id }; return b?.name == name ? L("style.\(id)") : name }
