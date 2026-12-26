@@ -2,6 +2,26 @@
 
 Your mouse pointer, replaced by a little cat that runs after your mouse. Or a fox. Or a bunny.
 
+## Three cats for macOS · 三只猫咪
+
+| Emerald Midnight · 翡翠午夜 | Snow Veil · 隐形雪团 | Ruby Moon · 绯月小巫 |
+| :---: | :---: | :---: |
+| <img src="docs/macos-cats/emerald-midnight.png" width="158" alt="Black cat in a silver mask and green hood"> | <img src="docs/macos-cats/snow-veil.png" width="158" alt="White cat with a blue collar and a translucent tail"> | <img src="docs/macos-cats/ruby-moon.png" width="158" alt="Dark cat in a ruby crown and red cape"> |
+| Click for green lightning | Run to fade out, click for a force field | Click to cast a scarlet spell |
+| 点击释放绿色闪电 | 奔跑时隐身，点击展开力场 | 点击召唤绯红法阵 |
+
+在 macOS 14 或更高版本上，安装 Xcode 命令行工具后运行下面的命令。打开 `build/Cat Cursor.app`，在「样式」里选择猫咪。下方原版下载不含这三只猫。
+
+Build this branch on macOS 14 or later with Xcode Command Line Tools installed. Open `build/Cat Cursor.app` and pick a cat in **Styles**. The upstream downloads below do not include these cats.
+
+```sh
+git clone --branch feat/macos-three-cats https://github.com/Monstertail/cat-cursor.git
+cd cat-cursor
+./build.sh --no-install
+```
+
+## Upstream release
+
 ![Characters running and talking](docs/demo.gif)
 
 **[Download for Mac](https://github.com/brocketdesign/cat-cursor/releases/latest/download/Cat-Cursor.zip)** · macOS 14 or later, Apple Silicon and Intel
