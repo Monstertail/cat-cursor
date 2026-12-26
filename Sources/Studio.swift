@@ -222,7 +222,7 @@ struct StyleEditor: View {
         let base = shown ?? model.current
         return Tiles(label: t, look: model.look, tint: .black, items: all.map { x in var p = base; picture(&p, x); return .init(id: String(x.id), label: label(x), style: p, on: x == now, pick: { model.edit { put(&$0, x) } }) })
     }
-    private static let powers: [Power: String] = [.flashbolt: "bolt.circle.fill", .veil: "circle.dotted", .none: "circle.slash", .lightning: "bolt.fill", .fire: "flame.fill", .ice: "snowflake", .quake: "mountain.2.fill", .shadow: "cloud.fill", .stars: "sparkles"]
+    private static let powers: [Power: String] = [.sigil: "moon.stars.fill", .flashbolt: "bolt.circle.fill", .veil: "circle.dotted", .none: "circle.slash", .lightning: "bolt.fill", .fire: "flame.fill", .ice: "snowflake", .quake: "mountain.2.fill", .shadow: "cloud.fill", .stars: "sparkles"]
 
     var body: some View {
         let s = model.current, pic = s.animal == .picture
@@ -254,6 +254,8 @@ struct StyleEditor: View {
                 if s.animal != .bunny && s.animal != .bear { slider(L("edit.fluff"), .fluff, \.fluff, 0.8...3) }
             case 3:
                 if s.animal == .cat {
+                    Toggle(isOn: bind(\.crowned)) { Text(L("wear.moonCrown")) }
+                        .toggleStyle(PlayToggle(look: model.look, style: s))
                     Toggle(isOn: bind(\.hooded)) { Text(L("wear.cowl")) }
                         .toggleStyle(PlayToggle(look: model.look, style: s))
                     Toggle(isOn: bind(\.masked)) { Text(L("wear.faceplate")) }

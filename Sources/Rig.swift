@@ -22,7 +22,7 @@ struct Uniforms {
     var p2 = SIMD4<Float>()         // mouth, spinner (-1 = none), nose, eye size
     var p3 = SIMD4<Float>()         // shadow alpha, pupil size, animal, accessory flags
 }
-enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle, hood, mantle, brooch, fabric }
+enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle, hood, mantle, brooch, fabric, circlet }
 
 struct RigFrame {
     var prims: [Prim] = []
@@ -115,6 +115,19 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
         }
     }
 
+    if s.crowned && !s.hooded {
+        // Each tapered leaf of the circlet sits on the head and turns with the ears.
+        for side in [Float(-1),1] {
+            let a = H(14.0, 0, 12.9)
+            let b = H(11, 6.1 * side, 14.4)
+            let c = H(7, 10.1 * side, 19.1)
+            let d = H(3, 11.3 * side, 24.2 - 3 * pose.tuck)
+            add(a, 2.1*hs, b, 2.3*hs, .circlet, k:0, up:U, t0:0, t1:0.3, side:side)
+            add(b, 2.3*hs, c, 2.3*hs, .circlet, k:0, up:U, t0:0.3, t1:0.72, side:side)
+            add(c, 2.3*hs, d, 0.45*hs, .circlet, k:0, up:U, t0:0.72, t1:1, side:side)
+        }
+    }
+
     // Legs: shoulder -> knee -> paw
     func leg(_ root: V3, _ paw: V3, front: Bool) {
         let bend: Float = front ? -2 : 4
@@ -188,7 +201,7 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
             for y in [Float(1), -1] { add(c + V3(0, y * 1, 0), 1.6, c + V3(0, y * 8.5, 0) + f * 0.5, 5, .acc, k: 0) }
             add(c + fw * 2, 2.6, c + fw * 2, 2.5, .white, k: 0)
         }
-    case .cape where s.hooded:
+    case .cape where s.hooded || s.crowned:
         // Drape five strips over each shoulder. They open out gradually as the
         // cat accelerates. The short, notched center leaves room for the tail.
         let wind = clamp01(wind)
@@ -233,7 +246,11 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
                 let endX = pose.hip.x + shell.x - length + sweep + 4 * seated
                 let endZ = pose.hip.z + shell.z - drop - (16 - 9 * wind) * arc - cue + pleat + 6 * wind
 
-                let d = point(endX, pose.hip.y + y * 23.8 + side * (8.3 + wind * 2.6), endZ)
+                var d = point(endX, pose.hip.y + y * 23.8 + side * (8.3 + wind * 2.6), endZ)
+                if s.crowned {
+                    let petal = cos(4 * .pi * u)
+                    d = simd_mix(c, d, V3(repeating: 0.82 + 0.135 * petal))
+                }
                 let row: [Sample] = [(a,u,0), (b,u,0.34), (c,u,0.69), (d,u,1)]
                 if !previous.isEmpty {
                     for j in 0..<3 {
@@ -283,7 +300,7 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     out.u.line = SIMD4(lum < 0.25 ? l3 + (V3(repeating: 1) - l3) * 0.26 : l3 * 0.72, 1)
     out.u.p1 = SIMD4(Float(s.pattern.rawValue), 3.4 * s.outlineWidth, eyes.rawValue, pose.eyeOpen)
     out.u.p2 = SIMD4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize)
-    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), (s.masked ? 2 : 0) + (s.hooded ? 4 : 0))
+    out.u.p3 = SIMD4(0.17 * shadow, s.pupilSize, Float(Animal.allCases.firstIndex(of: s.animal)!), (s.masked ? 2 : 0) + (s.hooded ? 4 : 0) + (s.crowned ? 8 : 0))
     out.u.view.z = Float(out.prims.count); out.u.view.w = time
     out.head = V2(hc.x, hc.y)
     let e1 = flat(H(-4, 13, 38)), e2 = flat(H(-4, -13, 38))

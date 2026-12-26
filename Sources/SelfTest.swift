@@ -199,9 +199,46 @@ enum SelfTest {
                 check("eye material " + style.id, run.u.headU.w == (style.glowing ? 1 : 0))
             }
         } else { check("custom presets present",false) }
+        if let ruby = Style.builtins.first(where: { $0.id == "rubymoon" }) {
+            check("ruby cat, circlet, cloak, glowing eyes", ruby.crowned && ruby.glowing && ruby.accessory == .cape && ruby.power == .sigil)
+            check("ruby style round trip", (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(ruby))) == ruby)
+            var copy = ruby
+            copy.crowned = false
+            check("circlet has its own switch", !copy.crowned && copy.power == .sigil && copy.accessory == .cape)
+            for move in Act.allCases {
+                let a = Animator()
+                a.play(move)
+                var valid = true
+                for i in 0..<12 {
+                    a.seek((move.duration ?? 2.5)*Float(i)/12.0)
+                    let frame = buildRig(a.pose, style:ruby, heading:a.spin+Float(i)*0.523599,eyes:a.eyes,spinner:-1,time:a.time,wind:a.wind)
+                    valid = valid && frame.prims.filter { $0.info.x == Part.circlet.rawValue }.count == 6
+                    valid = valid && frame.prims.allSatisfy { simd_length($0.a).isFinite && simd_length($0.b).isFinite && simd_length($0.sh).isFinite }
+                }
+                check("ruby motion " + move.rawValue,valid)
+            }
+            let fx = Powers(), target = CGPoint(x:423,y:312)
+            func cast(_ act: Act?) {
+                fx.step(1/60, ruby.power, style:ruby, feet:.zero,k:0.72,act:act ?? .drag,cue:act,paw:target)
+            }
+            for key in [Act.leftPaw, .rightPaw, .bothPaws] {
+                cast(key)
+                let sparks = fx.sparks(ruby,k:0.72)
+                let seal = sparks.first { $0.shape.z == Glow.sigil.rawValue }
+                check("ruby click " + key.rawValue,seal?.ab.x == Float(target.x) && seal?.ab.y == Float(target.y) && sparks.count == 14)
+                for _ in 0..<54 { cast(nil) }
+                check("spell fades on hold " + key.rawValue,fx.empty)
+            }
+            for _ in 0..<90 { cast(.leftPaw) }
+            let burst = fx.sparks(ruby,k:0.72)
+            check("rapid clicks stay bounded", burst.count <= 70 && burst.filter { $0.shape.z == Glow.sigil.rawValue }.count == 1)
+            fx.clear()
+            for move in [Act.walk,.run,.sit,.fall,.meow,.roll] { cast(move) }
+            check("movement alone triggers no spells",fx.empty)
+        } else { check("ruby preset present",false) }
         // Heroes
         check("six trail powers", Style.builtins.filter { $0.power != .none && !$0.power.clickOnly }.count == 6)
-        check("two click powers", Style.builtins.filter { $0.power.clickOnly }.count == 2)
+        check("three click powers", Style.builtins.filter { $0.power.clickOnly }.count == 3)
         let old = #"{"pattern":1,"name":"Old","accent":"E5B437","accessory":"collar","fluff":1,"outline":"FAFAF7","ears":1,"word":"MEOW!","head":1,"emoji":"🐸","pupil":"15181C","eye":"F2D24B","accessoryColor":"D8392F","animal":"cat","eyeSize":1,"outlineWidth":1,"fur2":"59626F","pupilSize":0.8,"inner":"C8A3A6","nose":true,"chub":1,"tail":1,"id":"OLD","fur":"8E97A3"}"#
         check("styles saved before heroes still open", (try? JSONDecoder().decode(Style.self, from: Data(old.utf8)))?.power == Power.none)
         for s in Style.builtins {

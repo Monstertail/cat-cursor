@@ -79,6 +79,12 @@ struct Style: Codable, Identifiable, Equatable {
         set { luminousEyes = newValue ? true : nil }
     }
 
+    var moonCrown: Bool? = nil
+    var crowned: Bool {
+        get { animal == .cat && moonCrown == true }
+        set { moonCrown = newValue ? true : nil }
+    }
+
     static let builtins: [Style] = [
         Style(id: "midnight"),
         Style(id: "marmalade", name: "Marmalade", pattern: .tabby, fur: "F08C2E", fur2: "B9531A", eye: "FFFFFF", pupil: "1A1210", pupilSize: 0.84, inner: "F6B07A", nose: false),
@@ -102,6 +108,7 @@ struct Style: Codable, Identifiable, Equatable {
         Style(id: "ironmidnight", name: "Iron Midnight", faceplate: true),
         Style(id: "emeraldmidnight", name: "Emerald Midnight", eye: "29FF68", pupil: "003421", pupilSize: 0.48, accent: "20FF67", accessory: .cape, accessoryColor: "13874B", hero: .flashbolt, faceplate: true, cowl: true, luminousEyes: true),
         Style(id: "veilcat", name: "Snow Veil", fur: "FCFEFF", fur2: "3476DD", eye: "40BFFF", pupil: "0E2455", pupilSize: 0.70, eyeSize: 1.08, outline: "6195DB", outlineWidth: 0.76, inner: "FFBCCB", nose: true, accent: "48DAFF", accessory: .collar, accessoryColor: "1B61CD", chub: 1.03, head: 1.07, tail: 1.04, fluff: 1.85, hero: .veil),
+        Style(id: "rubymoon", name: "Ruby Moon", fur: "281726", fur2: "843041", eye: "FF254C", pupil: "360D22", pupilSize: 0.61, eyeSize: 1.04, outline: "FFF0ED", outlineWidth: 0.94, inner: "E56C80", nose: true, accent: "FF1745", accessory: .cape, accessoryColor: "CB123C", chub: 1.03, head: 1.07, ears: 1.02, tail: 1.04, fluff: 1.88, hero: .sigil, luminousEyes: true, moonCrown: true),
     ]
     /// What people read. A style is saved with its English words, and words somebody typed are never translated.
     var title: String { let b = Style.builtins.first { $0.id == id }; return b?.name == name ? L("style.\(id)") : name }

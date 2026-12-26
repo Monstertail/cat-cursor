@@ -3,8 +3,8 @@ import Metal
 import QuartzCore
 
 enum Power: String, Codable, CaseIterable, Identifiable {
-    case none, lightning, fire, ice, quake, shadow, stars, flashbolt, veil
-    var clickOnly: Bool { self == .flashbolt || self == .veil }
+    case none, lightning, fire, ice, quake, shadow, stars, flashbolt, veil, sigil
+    var clickOnly: Bool { self == .flashbolt || self == .veil || self == .sigil }
     var id: String { rawValue }
     var label: String { L("power.\(rawValue)") }
 }
@@ -15,7 +15,7 @@ struct Spark {
     var color: SIMD4<Float>
     var shape: SIMD4<Float>       // radius a, radius b, kind, turn
 }
-enum Glow: Float { case bolt = 0, flame, flake, star, ring, smoke, rock, core, field, ripple }
+enum Glow: Float { case bolt = 0, flame, flake, star, ring, smoke, rock, core, field, ripple, sigil, ribbon }
 
 /// What a hero leaves behind: lightning, flames, snow, stones, smoke or stars. Works in points, y up.
 final class Powers {
@@ -53,6 +53,7 @@ final class Powers {
                 // never start a second burst. Keep repeated clicks bounded.
                 let amount: CGFloat = cue == .bothPaws ? 1.12 : 1
                 if power == .flashbolt { discharge(paw, k * amount, main) }
+                else if power == .sigil { cast(at: paw, scale: k * amount, tint: main) }
                 else { shield(feet, paw, k, main) }
                 if arcs.count > 60 { arcs.removeFirst(arcs.count - 60) }
                 if bits.count > 70 { bits.removeFirst(bits.count - 70) }
@@ -134,6 +135,25 @@ final class Powers {
         bits.append(Bit(p:p,v:.zero,life:0.29,r:6*k,grow:115,turn:0,spin:0,kind:.ripple,color:dye))
     }
 
+    private func cast(at p: CGPoint, scale k: CGFloat, tint: SIMD4<Float>) {
+        // One rotating seal, two rising arcs, and isolated sparks. Keep the
+        // center transparent so the actual click point is always identifiable.
+        bits.removeAll { $0.kind == .sigil || $0.kind == .ribbon }
+        let outset = r(-0.28,0.28)
+        bits.append(Bit(p:p,v:.zero,life:0.68,r:37*k,grow:52,turn:outset,spin:1.46,kind:.sigil,color:tint))
+        let high = CGPoint(x:p.x, y:p.y+20*k)
+        bits.append(Bit(p:high,v:CGVector(dx:0,dy:20*k),life:0.55,r:53*k,grow:46,turn:outset,spin:3.55,kind:.ribbon,color:tint))
+        for i in 0..<12 {
+            let angle = CGFloat(i) * .pi / 6 + outset
+            let a = cos(angle), b = sin(angle)
+            let d = r(26,45)*k
+            let q = CGPoint(x:p.x+a*d, y:p.y+0.51*b*d)
+            let v = CGVector(dx:a*r(28,93)*k,dy:(b*48+r(28,100))*k)
+            let c = i % 4 == 0 ? Self.c("FFB17F") : tint
+            bits.append(Bit(p:q,v:v,life:Double(r(0.34,0.71)),r:r(4.8,10)*k,grow:-8,turn:angle,spin:2.1,kind:.star,color:c))
+        }
+    }
+
     private func shield(_ feet: CGPoint, _ p: CGPoint, _ k: CGFloat, _ dye: SIMD4<Float>) {
         let center = CGPoint(x:feet.x + max(-10*k,min(10*k,(p.x-feet.x)*0.35)),y:feet.y + 37*k)
         // One rising bubble and a short ripple at the contact point.
@@ -171,7 +191,7 @@ final class Powers {
             around(Int(9 * big)) { g, _ in rock(p, k, CGVector(dx: cos(g) * r(50, 130) * k, dy: r(110, 230) * k * big), floor + r(-10, 4) * k, b) }
         case .shadow: around(Int(12 * big)) { g, _ in smoke(p, k, a, b); bits[bits.count - 1].v = CGVector(dx: cos(g) * r(40, 100) * k * big, dy: sin(g) * r(25, 60) * k * big) }
         case .stars: around(Int(12 * big)) { g, i in bits.append(Bit(p: p, v: CGVector(dx: cos(g) * r(60, 150) * k * big, dy: sin(g) * r(50, 110) * k * big), life: Double(r(0.45, 0.8)), r: r(8, 15) * k, grow: -9, turn: r(-0.5, 0.5), spin: r(-2, 2), kind: .star, color: i % 3 == 0 ? b : a)) }
-        case .none, .flashbolt, .veil: break
+        case .none, .flashbolt, .veil, .sigil: break
         }
     }
 
@@ -229,6 +249,48 @@ fragment float4 fs(V in [[stage_in]]) {
     }
     if (kind == 7) { float2 ba = b - a; float t = clamp(dot(p - a, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0), al = clamp(.5 - (length(p - a - ba * t) - mix(in.shape.x, in.shape.y, t) * .55) / aa, 0.0, 1.0) * A; return float4(al); }
     float2 q = (p - a) / max(r, .01); float e = aa / max(r, .01), cs = cos(in.shape.w), sn = sin(in.shape.w); float2 g = float2(q.x * cs + q.y * sn, -q.x * sn + q.y * cs);
+    if (kind == 10) {
+        // A foreshortened rotating seal with a second, counter-rotating ring.
+        float2 z = float2(q.x,q.y*1.94);
+        float R=length(z), angle=atan2(z.y,z.x);
+        float a0=angle-in.shape.w;
+        float phase=angle+in.shape.w*.64;
+        float2 k=float2(cos(a0),sin(a0))*R;
+        float outer=abs(R-.94);
+        float inner=abs(R-.68);
+        float band=min(outer,inner);
+        float dashes=max(abs(R-.816)-.035,(abs(fract(phase*4.4563384)-.5)-.124)*.16);
+        float2 diag=abs(k);
+        float square=abs(max(diag.x,diag.y)-.481);
+        float cross=abs((diag.x+diag.y)*.707107-.481);
+        float lines=min(min(square,cross),band);
+        float sector = fract(a0*1.27323954+.5)-.5;
+        float2 rhomb = float2(sector * .60, R-.809);
+        float glyph=abs(abs(rhomb.x)+.675*abs(rhomb.y)-.082);
+        lines=min(lines,min(glyph,dashes+.014));
+        float mask = smoothstep(.16,.33,R);
+        float source = saturate(.5 - (lines-.013)/max(e,.0001));
+        float bloom = .46*exp(-lines*lines*395) + .16*exp(-powr(abs(R-.75)*3.0,2.0));
+        float3 ruby = mix(col*.78,float3(1,.35,.23),.5+.5*cos(4.0*angle));
+        float3 hue=mix(col,ruby,.77*source);
+        float3 full = mix(hue,float3(1,.91,.79),source*.83);
+        float a1 = saturate(.99*source+bloom) * A * mask;
+        return float4(full*a1,a1);
+    }
+    if (kind == 11) {
+        // Two tapering wisps that curl upward outside the seal.
+        float2 k = float2(abs(q.x),q.y+.05);
+        float a0=atan2(k.y,k.x), R=length(k), t=in.shape.w;
+        float u = saturate((a0+.52)*.63);
+        float d=abs(R - (.84 + .1*sin(4*a0-t*2.7) - .26*u));
+        float r1=abs(R-(.78 + .13*sin(4*a0-t*2.7+.57)-.20*u));
+        float thin=min(d,r1+.011);
+        float gate=smoothstep(-.62,-.36,a0)*(1-smoothstep(.49,.97,a0));
+        float weight=saturate(.5-(thin-.024*(1-u))/e);
+        float cloud=.50*exp(-thin*thin*173)+.20*exp(-thin*thin*27);
+        float intensity=saturate(weight+cloud)*A*gate;
+        return float4(mix(col,float3(1,.71,.63),weight*.71)*intensity,intensity);
+    }
     if (kind == 8) {
         // A translucent dome with a double rim, grazing reflections and a sweep.
         float R = length(q);
@@ -343,7 +405,7 @@ final class PowerLayer {
         powers.step(dt, s.animal == .picture ? .none : s.power, style: s, feet: f.pos, k: k, act: a.act,
                     cue: press, paw: at, quiet: alpha < 0.5 && !(click && press != nil))
         if powers.empty { clickBounds = .null; if showing { showing = false; win.orderOut(nil) }; return }
-        let focus = s.power == .flashbolt ? at : f.pos
+        let focus = click && s.power != .veil ? at : f.pos
         guard let scr = NSScreen.screens.first(where: { $0.frame.contains(focus) }) ?? (showing ? nil : NSScreen.main) else { return }
         // Keep short bursts local, even with a large Retina display.
         var viewport = scr.frame

@@ -181,6 +181,7 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     int n = int(u.view.z);
     float D = 1e3, best = -1e4, nearest = 1e3, S = 1e3, dh = 1e3, headZ = -1e4, dl = 1e3, legZ = -1e4;
     float dEar = 1e3, dEar2 = 1e3, contact = 1e3; int win = 0, near = 0; float wt = 0, nt = 0; float3 nrm = float3(0, 0, 1);
+    float2 tailEnd = float2(-1e3);
     float fabricEdge = 1e6, fabricU = 0;
     for (int i = 0; i < n; i++) {
         constant Prim &q = pr[i];
@@ -215,6 +216,7 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
         float2 ba = q.b.xy - q.a.xy; float t = clamp(dot(p - q.a.xy, ba) / max(dot(ba, ba), 1e-3), 0.0, 1.0);
         float r = mix(q.a.w, q.b.w, t), z = mix(q.a.z, q.b.z, t);
         int part = int(q.info.x);
+        if (part == 9 && q.info.z >= .999) tailEnd = q.b.xy;
         if (d < nearest) { nearest = d; near = i; nt = t; }
         if (d < 0) {
             float2 off = p - mix(q.a.xy, q.b.xy, t); float h = sqrt(max(r * r - dot(off, off), 0.0));
@@ -372,6 +374,67 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
         if (part == 14) col = capeFabric(u.acc.rgb, nrm, w.info.w, T, dorsal);
         if (part == 15) col = clasp(nrm, aa/w.a.w);
         if (part == 16) col = silk(u.acc.rgb, fabricU, wt);
+    }
+    bool crowned = (int(u.p3.w) & 8) != 0;
+    if (crowned) {
+        float3 garnet = float3(.35,.017,.092), scarlet = float3(.90,.039,.20);
+        float3 rose = float3(1,.27,.35), gold = float3(1,.674,.268);
+        float key = saturate(.54 + dot(nrm,float3(-.47,.48,.13)));
+        if (part == 17) {
+            col = mix(garnet,scarlet,key);
+            col = mix(col,rose, .76*smoothstep(.49,.98,nrm.y));
+            col = mix(col,gold,cover(abs(nrm.y+.49)-.12,aa*.5)*.85);
+        }
+        if ((isHead || part==17) && !hooded && !hasMask && hh>0 && f>.075) {
+            float x = abs(l), y = uu, e = aa/u.headC.w;
+            float3 metal = mix(garnet,scarlet,saturate(.66-.50*l+.24*y));
+            float3 edge = mix(gold,float3(1,.94,.74),saturate(.30-l+.13*y));
+            // Folded leaves frame a small faceted stone, above the brows.
+            float arc = .33 + .54*x - .53*x*x;
+            float wing = max(max(arc-y, y-(.735+.22*x-.524*x*x)), x-.878);
+            float drop = max(max(.625-x, x-.876),max(y-.596,.134-y+abs(x-.773)*1.37));
+            float silhouette = smin(wing,drop,.049);
+            col = mix(col, garnet*.56, cover(silhouette-.044,e));
+            col = mix(col, edge, cover(silhouette-.022,e*.83));
+            col = mix(col, metal,cover(silhouette+.02,e*.92));
+            float ridge = y-(.422+.565*x-.54*x*x);
+            col = mix(col,rose,.79*cover(max(abs(ridge)-.022,wing+.02),e));
+            float arcStone = abs(x-.394)+abs(y-.650)*.7;
+            col = mix(col,edge,cover(arcStone-.06,e));
+            float yy = y-.555;
+            float diamond = x + abs(yy)*.68;
+            float glow = 1.0-.5*length(float2(x,yy));
+            float3 cut = (l<0 ? (yy>0 ? float3(1,.42,.49) : scarlet) : (yy>0 ? scarlet : garnet));
+            col = mix(col, garnet*.53,cover(diamond-.242,e));
+            col = mix(col,edge,cover(diamond-.208,e));
+            col = mix(col,cut*glow,cover(diamond-.156,e*.85));
+            col = mix(col,float3(1,.86,.77),cover(diamond-.070,e));
+            col += rose * .22*exp(-20*diamond*diamond);
+            float2 q = float2(x-.555, y+.306);
+            float star = min(abs(q.x) + .35*abs(q.y),abs(q.y) + .35*abs(q.x));
+            col = mix(col,float3(1,.56,.51),cover(star-.043,e));
+        }
+        if (part == 9) {
+            float v = 1.0 - length(p-tailEnd)/72.0;
+            col = mix(col,garnet,smoothstep(.405,.735,v));
+            col = mix(col,scarlet,smoothstep(.625,.98,v));
+            col = mix(col,float3(1,.62,.44),smoothstep(.891,.995,v));
+        }
+        if (!hooded && part == 14) col = capeFabric(u.acc.rgb, nrm, w.info.w, T, dorsal);
+        if (!hooded && part == 16) {
+            col = silk(u.acc.rgb, fabricU, wt);
+            float edge = min((1.0-fabricU)*.8,1.0-wt);
+            col = mix(col,gold,cover(abs(edge-.048)-.012,.025)*.96);
+        }
+        if (!hooded && part == 15) {
+            // A warm crescent clasp on crimson enamel.
+            float2 q = nrm.xy;
+            float e = aa/w.a.w;
+            col = mix(garnet,scarlet,key);
+            col = mix(col,gold,cover(abs(length(q)-.781)-.107,e));
+            float crescent = max(length(q)-.56,.46-length(q-float2(.197,.174)));
+            col = mix(col,float3(1,.88,.57),cover(crescent,e*.67));
+        }
     }
     bool masked = hasMask && isHead && hh > 0 && (!hooded || f > 0);
     if (masked) col = faceplate(col, float3(l, uu, f), hv, aa / u.headC.w, u.p2.x, hooded);
